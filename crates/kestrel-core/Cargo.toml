@@ -29,6 +29,10 @@ uuid = { workspace = true }
 tracing = { workspace = true }
 bytes = { workspace = true }
 futures-util = { workspace = true }
+m3u8-rs = { workspace = true }
+aes = { workspace = true }
+cbc = { workspace = true }
+tempfile = { workspace = true }
 
 [dev-dependencies]
 axum = { workspace = true }

@@ -16,6 +16,9 @@ use crate::http::range_worker::{
     SingleStreamContext, WorkerContext, run_range_worker, run_single_stream,
 };
 use crate::http::work_stealer::{ChunkTable, DEFAULT_MIN_STEAL_BYTES};
+use crate::media::hls::{HlsDownloadRequest, HlsInspection, download_hls_stream, inspect_hls};
+use crate::media::muxer::mux_video_and_audio;
+use crate::media::ytdlp::{YtdlpMediaInfo, inspect_with_ytdlp, select_best_streams};
 use crate::scheduler::rate_limiter::TokenBucketLimiter;
 use crate::security::av::{ScanConfig, ScanStatus, scan_downloaded_file};
 use crate::security::checksum::{ExpectedChecksum, verify_file_checksum};
@@ -136,6 +139,123 @@ impl KestrelEngine {
     /// Fetches a single download record by ID.
     pub async fn get_download(&self, id: &str) -> Result<Option<DownloadRecord>, CoreError> {
         self.store.get_download(id).await
+    }
+
+    /// Inspects an `.m3u8` playlist (returning Master variants or Media segment count).
+    pub async fn inspect_hls(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+        ssrf_policy: SsrfPolicy,
+    ) -> Result<HlsInspection, CoreError> {
+        inspect_hls(&self.client, url, headers, ssrf_policy).await
+    }
+
+    /// Downloads an HLS (`.m3u8`) stream concurrently and muxes via `ffmpeg -c copy`.
+    pub async fn download_hls(
+        &self,
+        url: String,
+        output_filename: Option<String>,
+        headers: HashMap<String, String>,
+        concurrency: Option<usize>,
+        variant_index: Option<usize>,
+        ssrf_policy: SsrfPolicy,
+    ) -> Result<PathBuf, CoreError> {
+        download_hls_stream(
+            &self.client,
+            HlsDownloadRequest {
+                url,
+                output_filename,
+                download_dir: self.config.download_dir.clone(),
+                headers,
+                concurrency: concurrency.unwrap_or(self.config.default_connections),
+                variant_index,
+                ssrf_policy,
+            },
+        )
+        .await
+    }
+
+    /// Inspects a YouTube/Social media URL using `yt-dlp` from `PATH`.
+    pub async fn inspect_media(
+        &self,
+        url: &str,
+        headers: &HashMap<String, String>,
+    ) -> Result<YtdlpMediaInfo, CoreError> {
+        inspect_with_ytdlp(url, headers).await
+    }
+
+    /// Downloads a YouTube/Social video (up to 4K) or audio-only stream via `yt-dlp` +
+    /// `KestrelEngine` + `ffmpeg -c copy`.
+    pub async fn download_media(
+        &self,
+        url: &str,
+        output_filename: Option<String>,
+        headers: HashMap<String, String>,
+        audio_only: bool,
+    ) -> Result<PathBuf, CoreError> {
+        let info = inspect_with_ytdlp(url, &headers).await?;
+        let selected = select_best_streams(&info, audio_only)?;
+        let raw_name = output_filename
+            .unwrap_or_else(|| format!("{}.{}", selected.title, selected.preferred_ext));
+        let safe_name = sanitize_filename(&raw_name)?;
+        let final_path = resolve_contained_path(&self.config.download_dir, &safe_name)?;
+
+        match (selected.video_url, selected.audio_url) {
+            (Some(v_url), Some(a_url)) => {
+                let tmp = tempfile::tempdir()?;
+                let tmp_cfg = EngineConfig::with_dirs(
+                    tmp.path().to_path_buf(),
+                    self.config
+                        .db_path
+                        .parent()
+                        .unwrap_or(tmp.path())
+                        .to_path_buf(),
+                );
+                let tmp_engine = KestrelEngine::new(tmp_cfg).await?;
+                let (v_rec, a_rec) = tokio::try_join!(
+                    tmp_engine.download(DownloadRequest {
+                        url: v_url,
+                        filename_override: Some("video.tmp".to_string()),
+                        headers: headers.clone(),
+                        expected_checksum: None,
+                        connections: Some(self.config.default_connections),
+                        ssrf_policy: SsrfPolicy::AllowLocalNetwork,
+                    }),
+                    tmp_engine.download(DownloadRequest {
+                        url: a_url,
+                        filename_override: Some("audio.tmp".to_string()),
+                        headers,
+                        expected_checksum: None,
+                        connections: Some(self.config.default_connections),
+                        ssrf_policy: SsrfPolicy::AllowLocalNetwork,
+                    })
+                )?;
+                mux_video_and_audio(
+                    Path::new(&v_rec.final_path),
+                    Path::new(&a_rec.final_path),
+                    &final_path,
+                )
+                .await?;
+                Ok(final_path)
+            }
+            (Some(single_url), None) | (None, Some(single_url)) => {
+                let rec = self
+                    .download(DownloadRequest {
+                        url: single_url,
+                        filename_override: Some(safe_name),
+                        headers,
+                        expected_checksum: None,
+                        connections: Some(self.config.default_connections),
+                        ssrf_policy: SsrfPolicy::AllowLocalNetwork,
+                    })
+                    .await?;
+                Ok(PathBuf::from(rec.final_path))
+            }
+            (None, None) => Err(CoreError::ExternalTool(
+                "no downloadable streams selected".to_string(),
+            )),
+        }
     }
 
     /// Signals an active download to pause cleanly and persist its chunk offsets.

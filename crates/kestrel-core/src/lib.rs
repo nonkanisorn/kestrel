@@ -5,12 +5,15 @@
 pub mod engine;
 pub mod error;
 pub mod http;
+pub mod media;
 pub mod scheduler;
 pub mod security;
 pub mod storage;
 
 pub use engine::{DownloadRequest, EngineConfig, EngineEvent, KestrelEngine, categorize_filename};
 pub use error::CoreError;
+pub use media::hls::{HlsDownloadRequest, HlsInspection, HlsVariant};
+pub use media::ytdlp::{SelectedStreams, YtdlpFormat, YtdlpMediaInfo};
 pub use security::av::{ScanConfig, ScanStatus};
 pub use security::ssrf::SsrfPolicy;
 pub use storage::db::{ChunkRecord, DownloadRecord, DownloadStatus};
