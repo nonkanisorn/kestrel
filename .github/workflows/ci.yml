@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-check:
+    name: Rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if Cargo.toml exists
+        id: cargo_check
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Install Rust toolchain
+        if: steps.cargo_check.outputs.exists == 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Rust cache
+        if: steps.cargo_check.outputs.exists == 'true'
+        uses: Swatinem/rust-cache@v2
+      - name: Format check
+        if: steps.cargo_check.outputs.exists == 'true'
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        if: steps.cargo_check.outputs.exists == 'true'
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Test
+        if: steps.cargo_check.outputs.exists == 'true'
+        run: cargo test --workspace
+
+  license-audit:
+    name: License & Advisory Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check if Cargo.toml exists
+        id: cargo_check
+        run: |
+          if [ -f Cargo.toml ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Run cargo-deny
+        if: steps.cargo_check.outputs.exists == 'true'
+        uses: EmbarkStudios/cargo-deny-action@v2
