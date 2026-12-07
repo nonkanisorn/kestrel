@@ -234,3 +234,40 @@ fn apply_macos_quarantine(path: &Path) -> Result<(), CoreError> {
     xattr::set(path, "com.apple.quarantine", attr_val.as_bytes())?;
     Ok(())
 }
+
+/// Lists quarantined file names inside `quarantine_dir`.
+pub async fn list_quarantined_files(quarantine_dir: &Path) -> Result<Vec<String>, CoreError> {
+    let dir = quarantine_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<Vec<String>, CoreError> {
+        if !dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut items = Vec::new();
+        for entry in std::fs::read_dir(&dir)? {
+            let entry = entry?;
+            if let Some(name) = entry.file_name().to_str() {
+                items.push(name.to_string());
+            }
+        }
+        items.sort();
+        Ok(items)
+    })
+    .await
+    .map_err(|e| CoreError::Internal(e.to_string()))?
+}
+
+/// Permanently deletes a single quarantined file after validating it remains inside `quarantine_dir`.
+pub async fn delete_quarantined_file(
+    quarantine_dir: &Path,
+    filename: &str,
+) -> Result<(), CoreError> {
+    let safe = crate::security::sanitizer::resolve_contained_path(quarantine_dir, filename)?;
+    tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
+        if safe.exists() {
+            std::fs::remove_file(&safe)?;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| CoreError::Internal(e.to_string()))?
+}
