@@ -54,6 +54,34 @@ enum Commands {
     Resume { id: String },
     /// Replace an expired URL on a NeedsUrlRefresh task and resume it.
     RefreshUrl { id: String, new_url: String },
+    /// Inspect an .m3u8 playlist or YouTube/social URL via yt-dlp.
+    Inspect {
+        url: String,
+        #[arg(short = 'H', long = "header")]
+        headers: Vec<String>,
+    },
+    /// Download and mux an HLS (.m3u8) stream concurrently.
+    Hls {
+        url: String,
+        #[arg(short, long)]
+        output: Option<String>,
+        #[arg(short, long, default_value_t = 16)]
+        connections: usize,
+        #[arg(long)]
+        variant: Option<usize>,
+        #[arg(short = 'H', long = "header")]
+        headers: Vec<String>,
+    },
+    /// Download a YouTube/social video (up to 4K) or audio-only stream via yt-dlp + ffmpeg.
+    Media {
+        url: String,
+        #[arg(short, long)]
+        output: Option<String>,
+        #[arg(long, default_value_t = false)]
+        audio_only: bool,
+        #[arg(short = 'H', long = "header")]
+        headers: Vec<String>,
+    },
     /// List all persisted download tasks.
     List,
 }
@@ -139,6 +167,62 @@ async fn main() -> Result<()> {
                 "Refreshed & Resumed: id={} path={} status={:?}",
                 record.id, record.final_path, record.status
             );
+        }
+        Commands::Inspect { url, headers } => {
+            let parsed_headers = parse_headers(&headers)?;
+            if url.contains(".m3u8") {
+                let info = engine
+                    .inspect_hls(&url, &parsed_headers, SsrfPolicy::AllowLocalNetwork)
+                    .await
+                    .context("HLS inspection failed")?;
+                println!("{info:#?}");
+            } else {
+                let info = engine
+                    .inspect_media(&url, &parsed_headers)
+                    .await
+                    .context("yt-dlp inspection failed")?;
+                println!("Title: {}", info.title);
+                for f in &info.formats {
+                    println!(
+                        "  [{}] {} | {:?} | vcodec={:?} acodec={:?}",
+                        f.format_id, f.ext, f.resolution, f.vcodec, f.acodec
+                    );
+                }
+            }
+        }
+        Commands::Hls {
+            url,
+            output,
+            connections,
+            variant,
+            headers,
+        } => {
+            let parsed_headers = parse_headers(&headers)?;
+            let out = engine
+                .download_hls(
+                    url,
+                    output,
+                    parsed_headers,
+                    Some(connections),
+                    variant,
+                    SsrfPolicy::AllowLocalNetwork,
+                )
+                .await
+                .context("HLS download failed")?;
+            println!("HLS Completed: {}", out.display());
+        }
+        Commands::Media {
+            url,
+            output,
+            audio_only,
+            headers,
+        } => {
+            let parsed_headers = parse_headers(&headers)?;
+            let out = engine
+                .download_media(&url, output, parsed_headers, audio_only)
+                .await
+                .context("media download failed")?;
+            println!("Media Completed: {}", out.display());
         }
         Commands::List => {
             let list = engine
