@@ -5,7 +5,10 @@ use std::sync::Arc;
 use anyhow::Context;
 use kestrel_core::security::av::{delete_quarantined_file, list_quarantined_files};
 use kestrel_core::security::token::{load_or_create_token, regenerate_token};
-use kestrel_core::{DownloadRecord, DownloadRequest, EngineConfig, KestrelEngine, SsrfPolicy};
+use kestrel_core::{
+    DEFAULT_IPC_PORT, DownloadRecord, DownloadRequest, EngineConfig, KestrelEngine, SsrfPolicy,
+    start_ipc_server,
+};
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
 use tokio::sync::Mutex;
@@ -193,6 +196,18 @@ pub fn run() -> anyhow::Result<()> {
             let engine = tauri::async_runtime::block_on(KestrelEngine::new(cfg))
                 .context("failed to initialize KestrelEngine")?;
             let _ = tauri::async_runtime::block_on(load_or_create_token(&token_path));
+
+            let ipc_engine = engine.clone();
+            let ipc_token_path = token_path.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(err) =
+                    start_ipc_server(ipc_engine, ipc_token_path, DEFAULT_IPC_PORT).await
+                {
+                    tracing::warn!(
+                        "Local IPC bridge failed to bind on 127.0.0.1:{DEFAULT_IPC_PORT}: {err}"
+                    );
+                }
+            });
 
             let mut rx = engine.subscribe_events();
             let app_handle = app.handle().clone();

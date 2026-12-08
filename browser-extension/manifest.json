@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Kestrel Download Companion",
+  "version": "0.1.0",
+  "description": "Intercepts large downloads and detects .m3u8 streams for Kestrel.",
+  "permissions": [
+    "downloads",
+    "webRequest",
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Kestrel"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "kestrel-companion@kestrel.dev",
+      "strict_min_version": "109.0"
+    }
+  }
+}

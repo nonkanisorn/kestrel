@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Kestrel Companion</title>
+    <style>
+      body {
+        width: 340px;
+        margin: 0;
+        padding: 14px;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #0b0f17;
+        color: #f8fafc;
+      }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .card {
+        background: #131a26;
+        border: 1px solid #253147;
+        border-radius: 8px;
+        padding: 10px;
+        margin-top: 10px;
+      }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        background: #0b0f17;
+        color: #f8fafc;
+        border: 1px solid #253147;
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 12px;
+        margin-top: 6px;
+      }
+      button {
+        background: #f59e0b;
+        color: #0b0f17;
+        border: none;
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .muted { color: #94a3b8; font-size: 11px; }
+      .stream-url {
+        font-size: 11px;
+        word-break: break-all;
+        color: #38bdf8;
+        margin-bottom: 6px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="row">
+      <strong>Kestrel Companion</strong>
+      <span id="status" class="muted">Checking...</span>
+    </div>
+
+    <div class="card">
+      <div class="muted">Bearer Token (from Kestrel Settings)</div>
+      <input id="token" type="password" placeholder="Paste 64-char hex token" />
+      <div class="row" style="margin-top: 8px;">
+        <label class="muted">
+          <input id="intercept" type="checkbox" style="width: auto; margin: 0 4px 0 0;" />
+          Auto-intercept large files
+        </label>
+        <button id="save">Save</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted">Detected .m3u8 Streams (Current Tab)</div>
+      <div id="streams" style="margin-top: 8px;"></div>
+    </div>
+
+    <script src="popup.js"></script>
+  </body>
+</html>
