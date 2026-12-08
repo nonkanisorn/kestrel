@@ -25,6 +25,9 @@ src-tauri/gen/schemas/
 *.pem
 *.key
 
+# Safari Xcode build output
+/safari-build/
+
 # OS & Editors
 .DS_Store
 Thumbs.db
