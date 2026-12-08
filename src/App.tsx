@@ -69,8 +69,13 @@ export function App() {
 
     let unlisten: (() => void) | undefined;
     void subscribeEngineEvents((ev: EngineEvent) => {
-      setDownloads((prev) =>
-        prev.map((d) =>
+      setDownloads((prev) => {
+        const exists = prev.some((d) => d.id === ev.id);
+        if (!exists) {
+          void listDownloads().then(setDownloads);
+          return prev;
+        }
+        return prev.map((d) =>
           d.id === ev.id
             ? {
                 ...d,
@@ -79,8 +84,8 @@ export function App() {
                 total_bytes: ev.total_bytes ?? d.total_bytes,
               }
             : d
-        )
-      );
+        );
+      });
       setSpeeds((prev) => ({ ...prev, [ev.id]: ev.speed_bps }));
       setSpeedHistory((prev) => [...prev.slice(1), ev.speed_bps]);
     }).then((fn) => {
