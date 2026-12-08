@@ -100,5 +100,18 @@ async fn ipc_enforces_host_origin_bearer_and_ssrf() {
         .unwrap();
     assert_eq!(valid.status(), StatusCode::ACCEPTED);
 
+    // 7. Safari Web Extension Origin is also allowed
+    let safari_valid = client
+        .get(format!("{base}/v1/downloads"))
+        .header(
+            header::ORIGIN,
+            "safari-web-extension://12345678-1234-1234-1234-1234567890ab",
+        )
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(safari_valid.status(), StatusCode::OK);
+
     handle.shutdown().await;
 }
