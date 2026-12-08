@@ -10,6 +10,10 @@ description = "Kestrel Tauri v2 Desktop Application"
 name = "kestrel_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { workspace = true, features = [] }
 
