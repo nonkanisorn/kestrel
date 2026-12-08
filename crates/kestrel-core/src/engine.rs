@@ -107,6 +107,7 @@ impl KestrelEngine {
             })?;
 
         let store = StateStore::open(&config.db_path).await?;
+        store.mark_interrupted_as_paused().await?;
         let disk_pool = DiskWriterPool::new(config.max_disk_in_flight);
         let rate_limiter = TokenBucketLimiter::new(config.global_speed_limit_bps);
         let (events_tx, _) = broadcast::channel(256);
@@ -267,6 +268,17 @@ impl KestrelEngine {
             return Ok(());
         }
         Err(CoreError::NotFound(id.to_string()))
+    }
+
+    /// Cancels an active download (if running) and deletes its record from SQLite.
+    pub async fn delete_download(&self, id: &str) -> Result<(), CoreError> {
+        {
+            let guard = self.active_tokens.lock().await;
+            if let Some(token) = guard.get(id) {
+                token.cancel();
+            }
+        }
+        self.store.delete_download(id).await
     }
 
     /// Starts a new download and drives it to completion, pause, or failure.

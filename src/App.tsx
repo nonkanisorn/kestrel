@@ -17,9 +17,11 @@ import {
   Settings,
   ShieldAlert,
   Sun,
+  Trash2,
 } from "lucide-react";
 import type { DownloadRecord, EngineEvent, UiSettings } from "./types";
 import {
+  deleteDownload,
   enqueueDownload,
   getSettings,
   listDownloads,
@@ -68,27 +70,32 @@ export function App() {
     void getSettings().then(setSettings);
 
     let unlisten: (() => void) | undefined;
-    void subscribeEngineEvents((ev: EngineEvent) => {
-      setDownloads((prev) => {
-        const exists = prev.some((d) => d.id === ev.id);
-        if (!exists) {
-          void listDownloads().then(setDownloads);
-          return prev;
-        }
-        return prev.map((d) =>
-          d.id === ev.id
-            ? {
-                ...d,
-                status: ev.status,
-                downloaded_bytes: ev.downloaded_bytes,
-                total_bytes: ev.total_bytes ?? d.total_bytes,
-              }
-            : d
-        );
-      });
-      setSpeeds((prev) => ({ ...prev, [ev.id]: ev.speed_bps }));
-      setSpeedHistory((prev) => [...prev.slice(1), ev.speed_bps]);
-    }).then((fn) => {
+    void subscribeEngineEvents(
+      (ev: EngineEvent) => {
+        setDownloads((prev) => {
+          const exists = prev.some((d) => d.id === ev.id);
+          if (!exists) {
+            void listDownloads().then(setDownloads);
+            return prev;
+          }
+          return prev.map((d) =>
+            d.id === ev.id
+              ? {
+                  ...d,
+                  status: ev.status,
+                  downloaded_bytes: ev.downloaded_bytes,
+                  total_bytes: ev.total_bytes ?? d.total_bytes,
+                }
+              : d
+          );
+        });
+        setSpeeds((prev) => ({ ...prev, [ev.id]: ev.speed_bps }));
+        setSpeedHistory((prev) => [...prev.slice(1), ev.speed_bps]);
+      },
+      () => {
+        void listDownloads().then(setDownloads);
+      }
+    ).then((fn) => {
       unlisten = fn;
     });
 
@@ -338,6 +345,13 @@ export function App() {
                             <RefreshCw className="h-3.5 w-3.5" /> Refresh URL
                           </button>
                         )}
+                        <button
+                          onClick={() => void deleteDownload(item.id).then(() => listDownloads().then(setDownloads))}
+                          className="rounded-lg border border-[var(--border-subtle)] p-2 text-rose-400 hover:bg-rose-500/15"
+                          title="Cancel & Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
                       </div>
                     </div>
 

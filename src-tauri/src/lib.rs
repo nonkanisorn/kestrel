@@ -106,13 +106,45 @@ async fn enqueue_download(
 }
 
 #[tauri::command]
-async fn pause_download(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.engine.pause(&id).await.map_err(|e| e.to_string())
+async fn pause_download(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    let _ = state.engine.pause(&id).await;
+    let _ = app.emit("kestrel://refresh", ());
+    Ok(())
 }
 
 #[tauri::command]
-async fn resume_download(state: State<'_, AppState>, id: String) -> Result<DownloadRecord, String> {
-    state.engine.resume(&id).await.map_err(|e| e.to_string())
+async fn resume_download(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn(async move {
+        if let Err(err) = engine.resume(&id).await {
+            tracing::warn!("resume download failed: {err}");
+        }
+        let _ = app.emit("kestrel://refresh", ());
+    });
+    Ok(())
+}
+
+#[tauri::command]
+async fn delete_download(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    id: String,
+) -> Result<(), String> {
+    state
+        .engine
+        .delete_download(&id)
+        .await
+        .map_err(|e| e.to_string())?;
+    let _ = app.emit("kestrel://refresh", ());
+    Ok(())
 }
 
 #[tauri::command]
@@ -241,6 +273,7 @@ pub fn run() -> anyhow::Result<()> {
             enqueue_download,
             pause_download,
             resume_download,
+            delete_download,
             refresh_download_url,
             set_speed_limit,
             get_ipc_token,
