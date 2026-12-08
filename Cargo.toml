@@ -16,7 +16,7 @@ repository = "https://github.com/nonkanisorn/kestrel"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "fs", "io-util", "signal"] }
 tokio-util = "0.7.20"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "http2"] }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 thiserror = "2.0.21"
 anyhow = "1.0.105"
