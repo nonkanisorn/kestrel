@@ -18,8 +18,12 @@ export async function pauseDownload(id: string): Promise<void> {
   return invoke<void>("pause_download", { id });
 }
 
-export async function resumeDownload(id: string): Promise<DownloadRecord> {
-  return invoke<DownloadRecord>("resume_download", { id });
+export async function resumeDownload(id: string): Promise<void> {
+  return invoke<void>("resume_download", { id });
+}
+
+export async function deleteDownload(id: string): Promise<void> {
+  return invoke<void>("delete_download", { id });
 }
 
 export async function refreshDownloadUrl(
@@ -70,8 +74,18 @@ export async function updateSettings(next: UiSettings): Promise<UiSettings> {
 }
 
 export async function subscribeEngineEvents(
-  handler: (ev: EngineEvent) => void
+  handler: (ev: EngineEvent) => void,
+  onRefresh?: () => void
 ): Promise<UnlistenFn> {
   if (!isTauri()) return () => {};
-  return listen<EngineEvent>("kestrel://event", (event) => handler(event.payload));
+  const unlistenEv = await listen<EngineEvent>("kestrel://event", (event) =>
+    handler(event.payload)
+  );
+  const unlistenRefresh = onRefresh
+    ? await listen("kestrel://refresh", () => onRefresh())
+    : () => {};
+  return () => {
+    unlistenEv();
+    unlistenRefresh();
+  };
 }

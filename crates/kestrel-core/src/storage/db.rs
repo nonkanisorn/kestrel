@@ -290,6 +290,40 @@ impl StateStore {
         .map_err(|e| CoreError::Internal(e.to_string()))?
     }
 
+    /// Deletes a download record (and its chunks via ON DELETE CASCADE).
+    pub async fn delete_download(&self, id: &str) -> Result<(), CoreError> {
+        let conn = self.conn.clone();
+        let id = id.to_string();
+        tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
+            let guard = conn
+                .lock()
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            guard.execute("DELETE FROM downloads WHERE id = ?1", params![id])?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| CoreError::Internal(e.to_string()))?
+    }
+
+    /// Transitions any tasks left in `Downloading`/`Verifying`/`Scanning` from a previous
+    /// crash/exit to `Paused` so they can be cleanly resumed or deleted.
+    pub async fn mark_interrupted_as_paused(&self) -> Result<(), CoreError> {
+        let conn = self.conn.clone();
+        tokio::task::spawn_blocking(move || -> Result<(), CoreError> {
+            let guard = conn
+                .lock()
+                .map_err(|e| CoreError::Internal(e.to_string()))?;
+            guard.execute(
+                "UPDATE downloads SET status = 'Paused'
+                 WHERE status IN ('Downloading', 'Verifying', 'Scanning', 'Muxing', 'Queued')",
+                [],
+            )?;
+            Ok(())
+        })
+        .await
+        .map_err(|e| CoreError::Internal(e.to_string()))?
+    }
+
     /// Loads all saved chunks for `download_id`.
     pub async fn load_chunks(&self, download_id: &str) -> Result<Vec<ChunkRecord>, CoreError> {
         let conn = self.conn.clone();
