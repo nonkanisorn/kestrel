@@ -98,6 +98,7 @@ async fn enqueue_download(
         };
         if let Err(err) = res {
             tracing::warn!("background download failed: {err}");
+            let _ = app.emit("kestrel://error", err.to_string());
         }
         let _ = app.emit("kestrel://refresh", ());
     });
@@ -126,6 +127,7 @@ async fn resume_download(
     tauri::async_runtime::spawn(async move {
         if let Err(err) = engine.resume(&id).await {
             tracing::warn!("resume download failed: {err}");
+            let _ = app.emit("kestrel://error", err.to_string());
         }
         let _ = app.emit("kestrel://refresh", ());
     });

@@ -75,7 +75,8 @@ export async function updateSettings(next: UiSettings): Promise<UiSettings> {
 
 export async function subscribeEngineEvents(
   handler: (ev: EngineEvent) => void,
-  onRefresh?: () => void
+  onRefresh?: () => void,
+  onError?: (msg: string) => void
 ): Promise<UnlistenFn> {
   if (!isTauri()) return () => {};
   const unlistenEv = await listen<EngineEvent>("kestrel://event", (event) =>
@@ -84,8 +85,12 @@ export async function subscribeEngineEvents(
   const unlistenRefresh = onRefresh
     ? await listen("kestrel://refresh", () => onRefresh())
     : () => {};
+  const unlistenErr = onError
+    ? await listen<string>("kestrel://error", (event) => onError(event.payload))
+    : () => {};
   return () => {
     unlistenEv();
     unlistenRefresh();
+    unlistenErr();
   };
 }

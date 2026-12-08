@@ -54,6 +54,7 @@ export function App() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [settings, setSettings] = useState<UiSettings>({
     speed_limit_bps: 0,
     default_connections: 16,
@@ -94,6 +95,9 @@ export function App() {
       },
       () => {
         void listDownloads().then(setDownloads);
+      },
+      (msg) => {
+        setErrorBanner(msg);
       }
     ).then((fn) => {
       unlisten = fn;
@@ -261,6 +265,17 @@ export function App() {
 
         {/* Queue Table */}
         <div className="relative flex-1 overflow-y-auto p-6">
+          {errorBanner && (
+            <div className="mb-4 flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-500/15 px-4 py-2.5 text-xs text-rose-300">
+              <span>{errorBanner}</span>
+              <button
+                onClick={() => setErrorBanner(null)}
+                className="ml-4 font-semibold hover:text-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
           {dragActive && (
             <div className="pointer-events-none absolute inset-4 z-30 flex items-center justify-center rounded-xl border-2 border-dashed border-amber-400 bg-amber-500/10 text-sm font-semibold text-amber-300">
               Drop HTTP/HTTPS or .m3u8 URL here to download
