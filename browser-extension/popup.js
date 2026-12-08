@@ -1,3 +1,4 @@
+const api = globalThis.browser ?? globalThis.chrome;
 const IPC_BASE = "http://127.0.0.1:17890";
 
 async function checkDaemonHealth() {
@@ -17,14 +18,14 @@ async function checkDaemonHealth() {
 }
 
 async function loadState() {
-  const data = await chrome.storage.local.get(["kestrelToken", "interceptEnabled"]);
+  const data = await api.storage.local.get(["kestrelToken", "interceptEnabled"]);
   document.getElementById("token").value = data.kestrelToken || "";
   document.getElementById("intercept").checked = data.interceptEnabled !== false;
 
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
 
-  chrome.runtime.sendMessage({ type: "GET_TAB_STREAMS", tabId: tab.id }, (res) => {
+  api.runtime.sendMessage({ type: "GET_TAB_STREAMS", tabId: tab.id }, (res) => {
     const container = document.getElementById("streams");
     const streams = res?.streams || [];
     if (streams.length === 0) {
@@ -41,7 +42,7 @@ async function loadState() {
       const btn = document.createElement("button");
       btn.textContent = "Send to Kestrel";
       btn.onclick = () => {
-        chrome.runtime.sendMessage(
+        api.runtime.sendMessage(
           {
             type: "SEND_TO_KESTREL",
             payload: { url: s.url, headers: s.headers, isHls: true },
@@ -61,7 +62,7 @@ async function loadState() {
 document.getElementById("save").addEventListener("click", async () => {
   const token = document.getElementById("token").value.trim();
   const interceptEnabled = document.getElementById("intercept").checked;
-  await chrome.storage.local.set({ kestrelToken: token, interceptEnabled });
+  await api.storage.local.set({ kestrelToken: token, interceptEnabled });
   document.getElementById("save").textContent = "Saved";
   setTimeout(() => {
     document.getElementById("save").textContent = "Save";
