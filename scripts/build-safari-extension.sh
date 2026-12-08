@@ -15,7 +15,10 @@ rm -rf "${OUT_DIR}"
 xcrun safari-web-extension-converter "${ROOT_DIR}/browser-extension" \
   --project-location "${OUT_DIR}" \
   --app-name "Kestrel Safari" \
-  --bundle-identifier "dev.kestrel.safari" \
-  --swift
+  --macos-only \
+  --swift \
+  --no-open \
+  --no-prompt \
+  --force
 
 echo "Done! Built Xcode project at: ${OUT_DIR}/Kestrel Safari"
