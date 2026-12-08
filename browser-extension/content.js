@@ -2,35 +2,62 @@
   const api = globalThis.browser ?? globalThis.chrome;
   const reported = new Set();
 
-  function isMediaUrl(url) {
+  function isHlsUrl(url) {
     if (!url || !url.startsWith("http")) return false;
     const lower = url.toLowerCase();
-    return (
-      lower.includes(".m3u8") ||
-      /\.(mp4|mkv|webm|m4v)(\?|$|#)/i.test(lower)
-    );
+    return lower.includes(".m3u8") || lower.includes(".m3u");
+  }
+
+  function isDirectVideoUrl(url) {
+    if (!url || !url.startsWith("http")) return false;
+    return /\.(mp4|mkv|webm|m4v)(\?|$|#)/i.test(url.toLowerCase());
+  }
+
+  function isLikelyBannerAdVideo(el) {
+    const isLoopingMuted = el.loop && el.muted;
+    const rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+    const smallBanner = rect && (rect.width < 260 || rect.height < 160);
+    return Boolean(isLoopingMuted || smallBanner);
   }
 
   function collectMediaUrls() {
-    const found = new Set();
+    const found = new Map(); // url -> isHls
 
-    document.querySelectorAll("video, video source").forEach((el) => {
-      const src = el.currentSrc || el.src || el.getAttribute("src");
-      if (isMediaUrl(src)) found.add(src);
+    document.querySelectorAll("video").forEach((video) => {
+      const ad = isLikelyBannerAdVideo(video);
+      const candidates = [
+        video.currentSrc,
+        video.src,
+        video.getAttribute("src"),
+        ...Array.from(video.querySelectorAll("source")).map(
+          (s) => s.src || s.getAttribute("src")
+        ),
+      ];
+      for (const src of candidates) {
+        if (!src) continue;
+        if (isHlsUrl(src)) {
+          found.set(src, true);
+        } else if (!ad && isDirectVideoUrl(src)) {
+          found.set(src, false);
+        }
+      }
     });
 
     if (typeof performance !== "undefined" && performance.getEntriesByType) {
       for (const entry of performance.getEntriesByType("resource")) {
-        if (isMediaUrl(entry.name)) found.add(entry.name);
+        if (isHlsUrl(entry.name)) {
+          found.set(entry.name, true);
+        } else if (isDirectVideoUrl(entry.name) && entry.initiatorType === "video") {
+          found.set(entry.name, false);
+        }
       }
     }
 
-    return Array.from(found);
+    return Array.from(found.entries()).map(([url, isHls]) => ({ url, isHls }));
   }
 
   function reportAll() {
-    const urls = collectMediaUrls();
-    for (const url of urls) {
+    for (const { url, isHls } of collectMediaUrls()) {
       if (reported.has(url)) continue;
       reported.add(url);
       try {
@@ -42,7 +69,7 @@
               Referer: location.href,
               "User-Agent": navigator.userAgent,
             },
-            isHls: url.toLowerCase().includes(".m3u8"),
+            isHls,
           },
         });
       } catch {
@@ -57,7 +84,7 @@
   api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.type === "SCAN_PAGE_MEDIA") {
       reportAll();
-      sendResponse({ urls: collectMediaUrls() });
+      sendResponse({ items: collectMediaUrls() });
       return true;
     }
     return false;

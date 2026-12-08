@@ -44,7 +44,7 @@ async function loadState() {
       wrap.style.marginBottom = "8px";
       const urlDiv = document.createElement("div");
       urlDiv.className = "stream-url";
-      urlDiv.textContent = s.url;
+      urlDiv.textContent = `${s.isHls ? "[HLS] " : "[MP4] "}${s.url}`;
       const btn = document.createElement("button");
       btn.textContent = "Send to Kestrel";
       btn.onclick = () => {

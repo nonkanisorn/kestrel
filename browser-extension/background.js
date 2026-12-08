@@ -71,13 +71,16 @@ if (api.contextMenus) {
 function addDetectedStream(tabId, url, headers = {}, isHls = false) {
   if (tabId < 0 || !url || !url.startsWith("http")) return;
   const existing = tabStreams.get(tabId) || [];
+  const hlsFlag = isHls || url.toLowerCase().includes(".m3u8");
   if (!existing.some((item) => item.url === url)) {
     existing.unshift({
       url,
       headers,
-      isHls: isHls || url.toLowerCase().includes(".m3u8"),
+      isHls: hlsFlag,
       ts: Date.now(),
     });
+    // Always keep HLS (.m3u8) streams at the top above MP4s
+    existing.sort((a, b) => Number(b.isHls) - Number(a.isHls) || b.ts - a.ts);
     tabStreams.set(tabId, existing.slice(0, 20));
   }
 }
