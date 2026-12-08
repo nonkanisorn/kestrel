@@ -7,7 +7,7 @@ use kestrel_core::security::av::{delete_quarantined_file, list_quarantined_files
 use kestrel_core::security::token::{load_or_create_token, regenerate_token};
 use kestrel_core::{
     DEFAULT_IPC_PORT, DownloadRecord, DownloadRequest, EngineConfig, KestrelEngine, SsrfPolicy,
-    start_ipc_server,
+    is_social_media_url, start_ipc_server,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{Emitter, Manager, State};
@@ -69,6 +69,7 @@ async fn enqueue_download(
     let engine = state.engine.clone();
     let headers = args.headers.unwrap_or_default();
     let is_hls = args.is_hls.unwrap_or(false) || args.url.contains(".m3u8");
+    let is_social = is_social_media_url(&args.url);
 
     tauri::async_runtime::spawn(async move {
         let res = if is_hls {
@@ -81,6 +82,11 @@ async fn enqueue_download(
                     None,
                     SsrfPolicy::AllowLocalNetwork,
                 )
+                .await
+                .map(|_| ())
+        } else if is_social {
+            engine
+                .download_media(&args.url, args.filename, headers, false)
                 .await
                 .map(|_| ())
         } else {
