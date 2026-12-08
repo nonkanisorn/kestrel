@@ -61,37 +61,48 @@ async fn list_downloads(state: State<'_, AppState>) -> Result<Vec<DownloadRecord
 }
 
 #[tauri::command]
-async fn enqueue_download(state: State<'_, AppState>, args: EnqueueArgs) -> Result<String, String> {
+async fn enqueue_download(
+    state: State<'_, AppState>,
+    app: tauri::AppHandle,
+    args: EnqueueArgs,
+) -> Result<String, String> {
     let engine = state.engine.clone();
     let headers = args.headers.unwrap_or_default();
+    let is_hls = args.is_hls.unwrap_or(false) || args.url.contains(".m3u8");
 
-    if args.is_hls.unwrap_or(false) || args.url.contains(".m3u8") {
-        let path = engine
-            .download_hls(
-                args.url,
-                args.filename,
-                headers,
-                args.connections,
-                None,
-                SsrfPolicy::AllowLocalNetwork,
-            )
-            .await
-            .map_err(|e| e.to_string())?;
-        return Ok(path.to_string_lossy().into_owned());
-    }
+    tauri::async_runtime::spawn(async move {
+        let res = if is_hls {
+            engine
+                .download_hls(
+                    args.url,
+                    args.filename,
+                    headers,
+                    args.connections,
+                    None,
+                    SsrfPolicy::AllowLocalNetwork,
+                )
+                .await
+                .map(|_| ())
+        } else {
+            engine
+                .download(DownloadRequest {
+                    url: args.url,
+                    filename_override: args.filename,
+                    headers,
+                    expected_checksum: args.checksum,
+                    connections: args.connections,
+                    ssrf_policy: SsrfPolicy::AllowLocalNetwork,
+                })
+                .await
+                .map(|_| ())
+        };
+        if let Err(err) = res {
+            tracing::warn!("background download failed: {err}");
+        }
+        let _ = app.emit("kestrel://refresh", ());
+    });
 
-    let rec = engine
-        .download(DownloadRequest {
-            url: args.url,
-            filename_override: args.filename,
-            headers,
-            expected_checksum: args.checksum,
-            connections: args.connections,
-            ssrf_policy: SsrfPolicy::AllowLocalNetwork,
-        })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(rec.id)
+    Ok("queued".to_string())
 }
 
 #[tauri::command]
