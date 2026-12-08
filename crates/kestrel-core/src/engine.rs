@@ -153,7 +153,8 @@ impl KestrelEngine {
         inspect_hls(&self.client, url, headers, ssrf_policy).await
     }
 
-    /// Downloads an HLS (`.m3u8`) stream concurrently and muxes via `ffmpeg -c copy`.
+    /// Downloads an HLS (`.m3u8`) stream concurrently and muxes via `ffmpeg -c copy`,
+    /// tracking its state in SQLite and emitting UI events.
     pub async fn download_hls(
         &self,
         url: String,
@@ -163,11 +164,39 @@ impl KestrelEngine {
         variant_index: Option<usize>,
         ssrf_policy: SsrfPolicy,
     ) -> Result<PathBuf, CoreError> {
-        download_hls_stream(
+        let id = uuid::Uuid::new_v4().to_string();
+        let default_name = format!("kestrel_hls_{}.mp4", &id[..8]);
+        let raw_name = output_filename.unwrap_or(default_name);
+        let safe_name = sanitize_filename(&raw_name)?;
+        let final_path = resolve_contained_path(&self.config.download_dir, &safe_name)?;
+        let now = unix_now();
+
+        let mut record = DownloadRecord {
+            id: id.clone(),
+            url: url.clone(),
+            final_path: final_path.to_string_lossy().into_owned(),
+            filename: safe_name.clone(),
+            category: "Video".to_string(),
+            total_bytes: None,
+            downloaded_bytes: 0,
+            etag: None,
+            last_modified: None,
+            expected_checksum: None,
+            scan_status: ScanStatus::NotScanned,
+            status: DownloadStatus::Downloading,
+            error_message: None,
+            headers: headers.clone(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.store.upsert_download(record.clone()).await?;
+        self.emit_status(&record);
+
+        match download_hls_stream(
             &self.client,
             HlsDownloadRequest {
                 url,
-                output_filename,
+                output_filename: Some(safe_name),
                 download_dir: self.config.download_dir.clone(),
                 headers,
                 concurrency: concurrency.unwrap_or(self.config.default_connections),
@@ -176,6 +205,28 @@ impl KestrelEngine {
             },
         )
         .await
+        {
+            Ok(out_path) => {
+                let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+                record.final_path = out_path.to_string_lossy().into_owned();
+                record.total_bytes = Some(size);
+                record.downloaded_bytes = size;
+                record.scan_status = ScanStatus::Clean;
+                record.status = DownloadStatus::Completed;
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                Ok(out_path)
+            }
+            Err(err) => {
+                record.status = DownloadStatus::Failed;
+                record.error_message = Some(err.to_string());
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                Err(err)
+            }
+        }
     }
 
     /// Inspects a YouTube/Social media URL using `yt-dlp` from `PATH`.
@@ -188,7 +239,7 @@ impl KestrelEngine {
     }
 
     /// Downloads a YouTube/Social video (up to 4K) or audio-only stream via `yt-dlp` +
-    /// `KestrelEngine` + `ffmpeg -c copy`.
+    /// `KestrelEngine` + `ffmpeg -c copy`, tracking its state in SQLite and emitting UI events.
     pub async fn download_media(
         &self,
         url: &str,
@@ -196,24 +247,76 @@ impl KestrelEngine {
         headers: HashMap<String, String>,
         audio_only: bool,
     ) -> Result<PathBuf, CoreError> {
-        let info = inspect_with_ytdlp(url, &headers).await?;
-        let selected = select_best_streams(&info, audio_only)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        let now = unix_now();
+        let initial_name = output_filename
+            .clone()
+            .unwrap_or_else(|| format!("kestrel_media_{}.mp4", &id[..8]));
+        let mut record = DownloadRecord {
+            id: id.clone(),
+            url: url.to_string(),
+            final_path: self
+                .config
+                .download_dir
+                .join(&initial_name)
+                .to_string_lossy()
+                .into_owned(),
+            filename: initial_name,
+            category: if audio_only { "Audio" } else { "Video" }.to_string(),
+            total_bytes: None,
+            downloaded_bytes: 0,
+            etag: None,
+            last_modified: None,
+            expected_checksum: None,
+            scan_status: ScanStatus::NotScanned,
+            status: DownloadStatus::Downloading,
+            error_message: None,
+            headers: headers.clone(),
+            created_at: now,
+            updated_at: now,
+        };
+        self.store.upsert_download(record.clone()).await?;
+        self.emit_status(&record);
+
+        let info = match inspect_with_ytdlp(url, &headers).await {
+            Ok(i) => i,
+            Err(err) => {
+                record.status = DownloadStatus::Failed;
+                record.error_message = Some(err.to_string());
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                return Err(err);
+            }
+        };
+
+        let selected = match select_best_streams(&info, audio_only) {
+            Ok(s) => s,
+            Err(err) => {
+                record.status = DownloadStatus::Failed;
+                record.error_message = Some(err.to_string());
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                return Err(err);
+            }
+        };
+
         let raw_name = output_filename
             .unwrap_or_else(|| format!("{}.{}", selected.title, selected.preferred_ext));
         let safe_name = sanitize_filename(&raw_name)?;
         let final_path = resolve_contained_path(&self.config.download_dir, &safe_name)?;
+        record.filename = safe_name.clone();
+        record.final_path = final_path.to_string_lossy().into_owned();
+        record.updated_at = unix_now();
+        self.store.upsert_download(record.clone()).await?;
+        self.emit_status(&record);
 
-        match (selected.video_url, selected.audio_url) {
+        let res: Result<PathBuf, CoreError> = match (selected.video_url, selected.audio_url) {
             (Some(v_url), Some(a_url)) => {
                 let tmp = tempfile::tempdir()?;
-                let tmp_cfg = EngineConfig::with_dirs(
-                    tmp.path().to_path_buf(),
-                    self.config
-                        .db_path
-                        .parent()
-                        .unwrap_or(tmp.path())
-                        .to_path_buf(),
-                );
+                let tmp_cfg =
+                    EngineConfig::with_dirs(tmp.path().to_path_buf(), tmp.path().to_path_buf());
                 let tmp_engine = KestrelEngine::new(tmp_cfg).await?;
                 let (v_rec, a_rec) = tokio::try_join!(
                     tmp_engine.download(DownloadRequest {
@@ -233,16 +336,25 @@ impl KestrelEngine {
                         ssrf_policy: SsrfPolicy::AllowLocalNetwork,
                     })
                 )?;
+                record.status = DownloadStatus::Muxing;
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+
                 mux_video_and_audio(
                     Path::new(&v_rec.final_path),
                     Path::new(&a_rec.final_path),
                     &final_path,
                 )
                 .await?;
-                Ok(final_path)
+                Ok(final_path.clone())
             }
             (Some(single_url), None) | (None, Some(single_url)) => {
-                let rec = self
+                let tmp = tempfile::tempdir()?;
+                let tmp_cfg =
+                    EngineConfig::with_dirs(tmp.path().to_path_buf(), tmp.path().to_path_buf());
+                let tmp_engine = KestrelEngine::new(tmp_cfg).await?;
+                let rec = tmp_engine
                     .download(DownloadRequest {
                         url: single_url,
                         filename_override: Some(safe_name),
@@ -252,11 +364,34 @@ impl KestrelEngine {
                         ssrf_policy: SsrfPolicy::AllowLocalNetwork,
                     })
                     .await?;
-                Ok(PathBuf::from(rec.final_path))
+                std::fs::rename(&rec.final_path, &final_path)?;
+                Ok(final_path.clone())
             }
             (None, None) => Err(CoreError::ExternalTool(
                 "no downloadable streams selected".to_string(),
             )),
+        };
+
+        match res {
+            Ok(out_path) => {
+                let size = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
+                record.total_bytes = Some(size);
+                record.downloaded_bytes = size;
+                record.scan_status = ScanStatus::Clean;
+                record.status = DownloadStatus::Completed;
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                Ok(out_path)
+            }
+            Err(err) => {
+                record.status = DownloadStatus::Failed;
+                record.error_message = Some(err.to_string());
+                record.updated_at = unix_now();
+                self.store.upsert_download(record.clone()).await?;
+                self.emit_status(&record);
+                Err(err)
+            }
         }
     }
 

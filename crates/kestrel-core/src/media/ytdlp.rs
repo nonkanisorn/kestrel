@@ -1,9 +1,58 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
+use url::Url;
 
 use crate::error::CoreError;
+
+/// Returns `true` if `raw_url` belongs to a supported video/social platform handled via `yt-dlp`.
+pub fn is_social_media_url(raw_url: &str) -> bool {
+    let Ok(parsed) = Url::parse(raw_url) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let h = host.to_ascii_lowercase();
+    matches!(
+        h.as_str(),
+        "youtube.com"
+            | "www.youtube.com"
+            | "m.youtube.com"
+            | "music.youtube.com"
+            | "youtu.be"
+            | "tiktok.com"
+            | "www.tiktok.com"
+            | "vimeo.com"
+            | "www.vimeo.com"
+            | "twitch.tv"
+            | "www.twitch.tv"
+            | "x.com"
+            | "twitter.com"
+            | "instagram.com"
+            | "www.instagram.com"
+            | "facebook.com"
+            | "www.facebook.com"
+            | "fb.watch"
+    )
+}
+
+/// Resolves a CLI binary (`yt-dlp`, `ffmpeg`) from `PATH` or common macOS/Linux prefixes.
+pub fn resolve_binary(name: &str) -> PathBuf {
+    for candidate in [
+        format!("/opt/homebrew/bin/{name}"),
+        format!("/usr/local/bin/{name}"),
+        format!("/usr/bin/{name}"),
+    ] {
+        let p = PathBuf::from(&candidate);
+        if p.exists() {
+            return p;
+        }
+    }
+    PathBuf::from(name)
+}
 
 /// Metadata extracted via `yt-dlp --dump-single-json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -41,7 +90,7 @@ pub async fn inspect_with_ytdlp(
     url: &str,
     headers: &HashMap<String, String>,
 ) -> Result<YtdlpMediaInfo, CoreError> {
-    let mut cmd = Command::new("yt-dlp");
+    let mut cmd = Command::new(resolve_binary("yt-dlp"));
     cmd.arg("--dump-single-json")
         .arg("--no-playlist")
         .arg("--no-warnings");

@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use tokio::process::Command;
 
 use crate::error::CoreError;
+use crate::media::ytdlp::resolve_binary;
 
 /// Concatenates ordered `.ts` segments into `final_path` via `ffmpeg -c copy` using a
 /// staging file followed by an atomic rename.
@@ -32,7 +33,7 @@ pub async fn concat_segments_with_ffmpeg(
     .map_err(|e| CoreError::Internal(e.to_string()))??;
 
     let staging_path = staging_path_for(final_path);
-    let output = Command::new("ffmpeg")
+    let output = Command::new(resolve_binary("ffmpeg"))
         .arg("-y")
         .arg("-f")
         .arg("concat")
@@ -73,7 +74,7 @@ pub async fn mux_video_and_audio(
     final_path: &Path,
 ) -> Result<(), CoreError> {
     let staging_path = staging_path_for(final_path);
-    let output = Command::new("ffmpeg")
+    let output = Command::new(resolve_binary("ffmpeg"))
         .arg("-y")
         .arg("-i")
         .arg(video_path)

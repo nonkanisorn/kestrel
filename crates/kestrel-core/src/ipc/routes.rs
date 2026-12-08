@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::engine::DownloadRequest;
 use crate::error::CoreError;
 use crate::ipc::middleware::IpcState;
+use crate::media::ytdlp::is_social_media_url;
 use crate::security::ssrf::{SsrfPolicy, validate_url};
 
 #[derive(Serialize)]
@@ -88,6 +89,10 @@ pub async fn create_download(
                     None,
                     SsrfPolicy::StrictPublicOnly,
                 )
+                .await;
+        } else if is_social_media_url(&payload.url) {
+            let _ = engine
+                .download_media(&payload.url, payload.filename, payload.headers, false)
                 .await;
         } else {
             let _ = engine
