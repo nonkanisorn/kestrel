@@ -126,7 +126,9 @@ async fn download_chunk_range(
     loop {
         let next = tokio::select! {
             _ = ctx.cancel.cancelled() => return Err(CoreError::Cancelled),
-            item = stream.next() => item,
+            res = tokio::time::timeout(Duration::from_secs(15), stream.next()) => {
+                res.map_err(|_| CoreError::StreamStalled)?
+            }
         };
 
         let Some(chunk_res) = next else {
@@ -134,7 +136,7 @@ async fn download_chunk_range(
         };
 
         let mut data = chunk_res.map_err(|e| CoreError::Network {
-            retryable: e.is_timeout() || e.is_body() || e.is_decode(),
+            retryable: true,
             source: e,
         })?;
 
@@ -208,7 +210,9 @@ pub async fn run_single_stream(ctx: SingleStreamContext<'_>) -> Result<u64, Core
     loop {
         let next = tokio::select! {
             _ = ctx.cancel.cancelled() => return Err(CoreError::Cancelled),
-            item = stream.next() => item,
+            res = tokio::time::timeout(Duration::from_secs(15), stream.next()) => {
+                res.map_err(|_| CoreError::StreamStalled)?
+            }
         };
 
         let Some(chunk_res) = next else {
