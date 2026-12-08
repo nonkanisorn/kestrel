@@ -25,6 +25,12 @@ async function loadState() {
   const [tab] = await api.tabs.query({ active: true, currentWindow: true });
   if (!tab?.id) return;
 
+  try {
+    await api.tabs.sendMessage(tab.id, { type: "SCAN_PAGE_MEDIA" });
+  } catch {
+    // Page may not allow content scripts (e.g., about:blank)
+  }
+
   api.runtime.sendMessage({ type: "GET_TAB_STREAMS", tabId: tab.id }, (res) => {
     const container = document.getElementById("streams");
     const streams = res?.streams || [];
@@ -45,7 +51,7 @@ async function loadState() {
         api.runtime.sendMessage(
           {
             type: "SEND_TO_KESTREL",
-            payload: { url: s.url, headers: s.headers, isHls: true },
+            payload: { url: s.url, headers: s.headers, isHls: Boolean(s.isHls) },
           },
           (result) => {
             btn.textContent = result?.ok ? "Queued!" : "Error";

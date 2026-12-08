@@ -68,6 +68,20 @@ if (api.contextMenus) {
   });
 }
 
+function addDetectedStream(tabId, url, headers = {}, isHls = false) {
+  if (tabId < 0 || !url || !url.startsWith("http")) return;
+  const existing = tabStreams.get(tabId) || [];
+  if (!existing.some((item) => item.url === url)) {
+    existing.unshift({
+      url,
+      headers,
+      isHls: isHls || url.toLowerCase().includes(".m3u8"),
+      ts: Date.now(),
+    });
+    tabStreams.set(tabId, existing.slice(0, 20));
+  }
+}
+
 // Detect .m3u8 requests and capture Referer / User-Agent / Cookie headers
 if (api.webRequest?.onBeforeSendHeaders) {
   api.webRequest.onBeforeSendHeaders.addListener(
@@ -82,11 +96,7 @@ if (api.webRequest?.onBeforeSendHeaders) {
         }
       }
 
-      const existing = tabStreams.get(details.tabId) || [];
-      if (!existing.some((item) => item.url === details.url)) {
-        existing.unshift({ url: details.url, headers: captured, ts: Date.now() });
-        tabStreams.set(details.tabId, existing.slice(0, 15));
-      }
+      addDetectedStream(details.tabId, details.url, captured, true);
     },
     { urls: ["<all_urls>"] },
     ["requestHeaders"]
@@ -136,7 +146,17 @@ api.tabs.onRemoved.addListener((tabId) => {
   tabStreams.delete(tabId);
 });
 
-api.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+api.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg.type === "REPORT_MEDIA" && sender.tab?.id >= 0) {
+    addDetectedStream(
+      sender.tab.id,
+      msg.payload?.url,
+      msg.payload?.headers || {},
+      Boolean(msg.payload?.isHls)
+    );
+    sendResponse({ ok: true });
+    return true;
+  }
   if (msg.type === "GET_TAB_STREAMS") {
     sendResponse({ streams: tabStreams.get(msg.tabId) || [] });
     return true;
