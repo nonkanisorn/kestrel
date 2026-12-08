@@ -12,6 +12,10 @@ pub enum CoreError {
         retryable: bool,
     },
 
+    /// Stream stalled with no bytes received within the read timeout window.
+    #[error("stream stalled after read timeout")]
+    StreamStalled,
+
     /// Unexpected HTTP status code returned by the origin server.
     #[error("unexpected HTTP status {status}")]
     HttpStatus {
@@ -84,6 +88,7 @@ impl CoreError {
     pub fn is_retryable(&self) -> bool {
         match self {
             Self::Network { retryable, .. } => *retryable,
+            Self::StreamStalled => true,
             Self::HttpStatus { status, .. } => {
                 *status == 408 || *status == 429 || (500..=599).contains(status)
             }

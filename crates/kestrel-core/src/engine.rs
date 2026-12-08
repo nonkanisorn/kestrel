@@ -98,6 +98,7 @@ impl KestrelEngine {
         let client = Client::builder()
             .user_agent(concat!("Kestrel/", env!("CARGO_PKG_VERSION")))
             .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(15))
             .pool_max_idle_per_host(32)
             .build()
             .map_err(|e| CoreError::Network {
